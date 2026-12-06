@@ -287,6 +287,11 @@ fun BillDetailScreen(onBack: () -> Unit) {
                             ) {
                                 Text(if (state.revoking) "提交中..." else "上传自定义扣费")
                             }
+                            Text(
+                                text = "仅用于水表无记录时的异常预扣费结算，请勿滥用。",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
                         }
                         state.revokeMessage?.let { msg ->
                             Text(
