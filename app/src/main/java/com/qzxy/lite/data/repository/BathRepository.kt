@@ -3,6 +3,7 @@ package com.qzxy.lite.data.repository
 import android.util.Log
 import com.klcxkj.jni.JniUtils
 import com.qzxy.lite.BuildConfig
+import com.qzxy.lite.ble.BleFrameCodec
 import com.qzxy.lite.ble.BleWaterMeterClient
 import com.qzxy.lite.core.ApiException
 import com.qzxy.lite.core.ApiResponse
@@ -125,8 +126,6 @@ class BathRepository(
             bleParamsByMac[formatColonMac(deviceMac)] = sessionParams
             drainPendingBleRecords(
                 client = client,
-                macKey = macKey,
-                deviceName = macKey,
                 sessionParams = sessionParams,
                 onBleStatus = onBleStatus,
             )
@@ -426,8 +425,6 @@ class BathRepository(
 
             return drainPendingBleRecords(
                 client = client,
-                macKey = macKey,
-                deviceName = deviceName,
                 sessionParams = sessionParams,
                 onBleStatus = onBleStatus,
             ).also {
@@ -445,8 +442,6 @@ class BathRepository(
      */
     private suspend fun drainPendingBleRecords(
         client: BleWaterMeterClient,
-        macKey: String,
-        deviceName: String,
         sessionParams: BleSessionParams?,
         onBleStatus: (String) -> Unit,
     ): BleSyncResult {
@@ -476,16 +471,9 @@ class BathRepository(
                 }
                 continue
             }
+            val record = rawRecord
 
-            val isOwnRecord = currentAccountId <= 0 || rawRecord.accountId == currentAccountId
-            val pulseConfig = if (isOwnRecord) pulseControlStore?.current() else null
-            val cloudPolicy = RuntimeConfigStore.currentOrNull()?.pulsePolicy ?: CloudPulsePolicy()
-            val applied = if (isOwnRecord) {
-                applyPulseControlWithPolicy(rawRecord, pulseConfig, cloudPolicy, pulseRandom)
-            } else {
-                AppliedPulseRecord(record = rawRecord, outcome = PulseOutcome.DISABLED, userMessage = null)
-            }
-            val record = applied.record
+            val isOwnRecord = currentAccountId <= 0 || record.accountId == currentAccountId
 
             onBleStatus(if (isOwnRecord) "正在上传第 $idx 笔账单结算..." else "正在替原账户上传第 $idx 笔滞留账单...")
             val signature = JniUtils.sign(
@@ -548,21 +536,6 @@ class BathRepository(
             settledCount++
             lastConsumeMoney = uploadData.resolvedConsumeMoney
             lastBalance = uploadData.resolvedBalance
-
-            if (isOwnRecord) {
-                usageReporter?.reportBleClose(
-                    telephone = phone,
-                    deviceName = deviceName.ifBlank { macKey },
-                    mac = macKey,
-                    orderNo = uploadData.orderNo,
-                    rawRecord = rawRecord,
-                    uploadedRecord = record,
-                    pulseConfig = pulseConfig,
-                    cloudPolicy = cloudPolicy,
-                    pulseOutcome = applied.outcome,
-                    consumeMoney = lastConsumeMoney,
-                )
-            }
         }
 
         return BleSyncResult(
