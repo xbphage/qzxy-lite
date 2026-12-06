@@ -1,6 +1,6 @@
 # 趣智校园 Lite（qzxy-lite）
 
-> **当前版本：`v1.0.6`（`versionCode = 6`）**
+> **当前版本：`v1.1.10`（`versionCode = 110`）**
 >
 > **【免费开源申明】本软件完全免费且开源（[github.com/xbphage/qzxy-lite](https://github.com/xbphage/qzxy-lite)），无任何收费、内购、付费解锁或代充渠道。如您在任何平台或个人处遇到收费售卖，请立即申请退款并举报！**
 

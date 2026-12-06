@@ -135,18 +135,39 @@ object UpdateManager {
         return url
     }
 
+    private fun parseVersionParts(version: String): List<Int> =
+        version.trim()
+            .removePrefix("v")
+            .removePrefix("V")
+            .split('.')
+            .map { it.takeWhile { c -> c.isDigit() }.toIntOrNull() ?: 0 }
+
     /** 语义化版本比较：v1.0.3 vs 1.0.2 → true（有更新）。非数字段按 0 处理。 */
     fun isNewer(remote: String, current: String): Boolean {
-        fun parse(v: String) = v.removePrefix("v").removePrefix("V")
-            .split('.').map { it.takeWhile { c -> c.isDigit() }.toIntOrNull() ?: 0 }
-        val a = parse(remote)
-        val b = parse(current)
+        val a = parseVersionParts(remote)
+        val b = parseVersionParts(current)
         for (i in 0 until maxOf(a.size, b.size)) {
             val l = a.getOrElse(i) { 0 }
             val r = b.getOrElse(i) { 0 }
             if (l != r) return l > r
         }
         return false
+    }
+
+    /**
+     * 判断是否触发强制更新：
+     * 只要第一或第二版本号高于当前版本（如 1.0.7 → 1.1.0 或 2.0.0）即强制；
+     * 仅第三位及之后版本号递增（如 1.2.13 → 1.2.14）保持可选更新。
+     */
+    fun isForceUpdate(remote: String, current: String): Boolean {
+        if (!isNewer(remote, current)) return false
+        val r = parseVersionParts(remote)
+        val c = parseVersionParts(current)
+        val rMajor = r.getOrElse(0) { 0 }
+        val rMinor = r.getOrElse(1) { 0 }
+        val cMajor = c.getOrElse(0) { 0 }
+        val cMinor = c.getOrElse(1) { 0 }
+        return rMajor > cMajor || (rMajor == cMajor && rMinor > cMinor)
     }
 
     internal fun matchingSignerDigests(
@@ -262,7 +283,7 @@ object UpdateManager {
             val appContext = context.applicationContext
             val existing = getVerifiedReadyUpdate(appContext, BuildConfig.VERSION_NAME)
             if (existing != null && !isNewer(info.version, existing.version)) {
-                return@withLock existing
+                return@withLock syncCachedMetadata(appContext, existing, info)
             }
 
             clearPending(appContext)
@@ -488,6 +509,27 @@ object UpdateManager {
             Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${context.packageName}"))
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
         )
+    }
+
+    /** 若远端同版本发布说明在发版后被修改，同步刷新本地缓存的标题与正文，无需重下 APK。 */
+    fun syncCachedMetadata(
+        context: Context,
+        cached: ReadyUpdate,
+        remote: UpdateInfo,
+    ): ReadyUpdate {
+        if (isNewer(remote.version, cached.version) || isNewer(cached.version, remote.version)) {
+            return cached
+        }
+        if (cached.title == remote.title && cached.notes == remote.notes) {
+            return cached
+        }
+        context.applicationContext
+            .getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_READY_TITLE, remote.title)
+            .putString(KEY_READY_NOTES, remote.notes)
+            .apply()
+        return cached.copy(title = remote.title, notes = remote.notes)
     }
 
     /** 清理已缓存/待安装的更新文件与元数据。 */

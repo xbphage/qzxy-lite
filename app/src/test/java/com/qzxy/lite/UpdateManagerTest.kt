@@ -87,4 +87,102 @@ class UpdateManagerTest {
         assertFalse(UpdateDecision.shouldShowCachedReady("v1.0.5", dismissedVersion = "v1.0.5", notifyWhenLatest = false))
         assertTrue(UpdateDecision.shouldShowCachedReady("v1.0.5", dismissedVersion = "v1.0.5", notifyWhenLatest = true))
     }
+
+    @Test
+    fun `isForceUpdate triggers on minor or major version bump and ignores patch-only bump`() {
+        assertTrue(UpdateManager.isForceUpdate("v1.1.0", "1.0.7"))
+        assertTrue(UpdateManager.isForceUpdate("v1.3.0", "1.2.13"))
+        assertTrue(UpdateManager.isForceUpdate("v2.0.0", "1.2.13"))
+        assertTrue(UpdateManager.isForceUpdate("v1.1.0", "1.0.7-diag"))
+
+        assertFalse(UpdateManager.isForceUpdate("v1.2.14", "1.2.13"))
+        assertFalse(UpdateManager.isForceUpdate("v1.0.8", "1.0.7"))
+        assertFalse(UpdateManager.isForceUpdate("v1.2.0", "1.2.0"))
+        assertFalse(UpdateManager.isForceUpdate("v1.1.9", "1.2.0"))
+    }
+
+    @Test
+    fun `force update bypasses disabled auto-update and dismiss state while patch update respects them`() {
+        // 关闭自动更新时：仅第三位递增的常规版本不自动下载也不自动弹窗
+        assertFalse(
+            UpdateDecision.shouldDownloadRemote(
+                remoteVersion = "v1.0.8",
+                currentVersion = "1.0.7",
+                cachedVersion = null,
+                dismissedVersion = null,
+                notifyWhenLatest = false,
+                autoUpdateEnabled = false,
+            ),
+        )
+        assertFalse(
+            UpdateDecision.shouldShowCachedReady(
+                cachedVersion = "v1.0.8",
+                dismissedVersion = null,
+                notifyWhenLatest = false,
+                currentVersion = "1.0.7",
+                autoUpdateEnabled = false,
+            ),
+        )
+
+        // 关闭自动更新时：第二或第一版本号升级仍强制下载与强制弹窗
+        assertTrue(
+            UpdateDecision.shouldDownloadRemote(
+                remoteVersion = "v1.1.0",
+                currentVersion = "1.0.7",
+                cachedVersion = null,
+                dismissedVersion = "v1.1.0",
+                notifyWhenLatest = false,
+                autoUpdateEnabled = false,
+            ),
+        )
+        assertTrue(
+            UpdateDecision.shouldPresentPreparedUpdate(
+                preparedVersion = "v1.1.0",
+                currentVersion = "1.0.7",
+                notifyWhenLatest = false,
+                autoUpdateEnabled = false,
+            ),
+        )
+        assertTrue(
+            UpdateDecision.shouldShowCachedReady(
+                cachedVersion = "v2.0.0",
+                dismissedVersion = "v2.0.0",
+                notifyWhenLatest = false,
+                currentVersion = "1.2.13",
+                autoUpdateEnabled = false,
+            ),
+        )
+        // 手动检查始终允许下载并提示常规更新
+        assertTrue(
+            UpdateDecision.shouldDownloadRemote(
+                remoteVersion = "v1.0.8",
+                currentVersion = "1.0.7",
+                cachedVersion = null,
+                dismissedVersion = null,
+                notifyWhenLatest = true,
+                autoUpdateEnabled = false,
+            ),
+        )
+    }
+
+    @Test
+    fun `extractClientNotes and displayReleaseTitle support custom GitHub release copy`() {
+        val rawWithMarker = """
+            <!-- client-notes -->
+            1. 新增校园水控离线优化
+            2. 修复已知崩溃
+            <!-- /client-notes -->
+            ## What's Changed
+            * commit abc by @dev
+        """.trimIndent()
+        assertEquals(
+            "1. 新增校园水控离线优化\n2. 修复已知崩溃",
+            UpdateDecision.extractClientNotes(rawWithMarker),
+        )
+        assertEquals("直接编辑的发布说明", UpdateDecision.extractClientNotes("  直接编辑的发布说明  \n"))
+
+        assertEquals(null, UpdateDecision.displayReleaseTitle("v1.1.0", "v1.1.0"))
+        assertEquals(null, UpdateDecision.displayReleaseTitle("1.1.0", "v1.1.0"))
+        assertEquals("重大架构升级", UpdateDecision.displayReleaseTitle("  重大架构升级  ", "v1.1.0"))
+    }
 }

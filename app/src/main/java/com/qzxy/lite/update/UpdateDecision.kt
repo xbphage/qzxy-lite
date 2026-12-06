@@ -21,12 +21,43 @@ object UpdateDecision {
             ?: apks.firstOrNull()
     }
 
+    private val CLIENT_NOTES_REGEX = Regex(
+        """<!--\s*client-notes\s*-->(.*?)<!--\s*/client-notes\s*-->""",
+        setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL),
+    )
+
+    /**
+     * 提取展示给客户端的更新说明：
+     * - 若 GitHub Release 正文包含 `<!-- client-notes -->...<!-- /client-notes -->`，仅提取其中内容；
+     * - 否则原样展示整个 Release 正文（去掉首尾多余空白）。
+     */
+    fun extractClientNotes(rawNotes: String): String {
+        val match = CLIENT_NOTES_REGEX.find(rawNotes)
+        return (match?.groupValues?.getOrNull(1) ?: rawNotes).trim()
+    }
+
+    /** 若 Release 标题经过自定义（非空且不与版本号等价），返回用于弹窗展示的标题行。 */
+    fun displayReleaseTitle(rawTitle: String, version: String): String? {
+        val trimmed = rawTitle.trim()
+        if (trimmed.isBlank()) return null
+        val normTitle = trimmed.removePrefix("v").removePrefix("V")
+        val normVersion = version.trim().removePrefix("v").removePrefix("V")
+        return if (normTitle.equals(normVersion, ignoreCase = true)) null else trimmed
+    }
+
     /** 是否应立即复用本地已校验完成的 [cachedVersion] 弹窗提示。 */
     fun shouldShowCachedReady(
         cachedVersion: String,
         dismissedVersion: String?,
         notifyWhenLatest: Boolean,
-    ): Boolean = notifyWhenLatest || dismissedVersion != cachedVersion
+        currentVersion: String = "",
+        autoUpdateEnabled: Boolean = true,
+    ): Boolean {
+        val forced = currentVersion.isNotBlank() && UpdateManager.isForceUpdate(cachedVersion, currentVersion)
+        if (forced) return true
+        if (notifyWhenLatest) return true
+        return autoUpdateEnabled && dismissedVersion != cachedVersion
+    }
 
     /** 远端发现版本 [remoteVersion] 后，是否需要执行静默下载与提示更新。 */
     fun shouldDownloadRemote(
@@ -35,9 +66,22 @@ object UpdateDecision {
         cachedVersion: String?,
         dismissedVersion: String?,
         notifyWhenLatest: Boolean,
+        autoUpdateEnabled: Boolean = true,
     ): Boolean {
         if (!UpdateManager.isNewer(remoteVersion, currentVersion)) return false
         if (cachedVersion != null && !UpdateManager.isNewer(remoteVersion, cachedVersion)) return false
-        return notifyWhenLatest || dismissedVersion != remoteVersion
+        if (UpdateManager.isForceUpdate(remoteVersion, currentVersion)) return true
+        if (notifyWhenLatest) return true
+        return autoUpdateEnabled && dismissedVersion != remoteVersion
     }
+
+    /** 静默下载完成后，是否应弹窗提示安装。 */
+    fun shouldPresentPreparedUpdate(
+        preparedVersion: String,
+        currentVersion: String,
+        notifyWhenLatest: Boolean,
+        autoUpdateEnabled: Boolean,
+    ): Boolean = notifyWhenLatest ||
+        autoUpdateEnabled ||
+        UpdateManager.isForceUpdate(preparedVersion, currentVersion)
 }

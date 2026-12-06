@@ -100,9 +100,69 @@ jobs:
           path: output/qzxy-lite-*.apk
           if-no-files-found: error
 
-      - name: Create GitHub Release
-        uses: softprops/action-gh-release@v2
+      - name: Prepare Release Notes
+        id: release_notes
         if: startsWith(github.ref, 'refs/tags/')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p output
+          TAG_NAME="${{ github.ref_name }}"
+          NOTES_FILE="output/release-notes.md"
+          rm -f "$NOTES_FILE"
+
+          # 1. 优先读取随版本提交的专属说明文件（支持 release-notes/v1.1.10.md 或 release-notes/v1.1.10 等）
+          for candidate in \
+            "release-notes/${TAG_NAME}.md" \
+            "release-notes/${TAG_NAME}" \
+            "release-notes/${TAG_NAME#v}.md" \
+            "release-notes/${TAG_NAME#v}"; do
+            if [ -f "$candidate" ] && grep -q '[^[:space:]]' "$candidate"; then
+              cp "$candidate" "$NOTES_FILE"
+              break
+            fi
+          done
+
+          # 2. 其次读取 Annotated Tag 附带的说明（git tag -a v1.1.0 -m "..."）
+          if [ ! -s "$NOTES_FILE" ]; then
+            OBJ_TYPE="$(git for-each-ref "refs/tags/${TAG_NAME}" --format='%(objecttype)')"
+            if [ "$OBJ_TYPE" = "tag" ]; then
+              git for-each-ref "refs/tags/${TAG_NAME}" --format='%(contents)' > "$NOTES_FILE" || true
+              if ! grep -q '[^[:space:]]' "$NOTES_FILE"; then
+                rm -f "$NOTES_FILE"
+              fi
+            fi
+          fi
+
+          # 3. 若 GitHub 网页端已先创建 Release 并填写了自定义内容，保留原有内容不被覆盖
+          if [ ! -s "$NOTES_FILE" ]; then
+            EXISTING_BODY="$(gh release view "$TAG_NAME" --json body -q .body 2>/dev/null || true)"
+            if [ -n "${EXISTING_BODY//[[:space:]]/}" ]; then
+              printf '%s\n' "$EXISTING_BODY" > "$NOTES_FILE"
+            fi
+          fi
+
+          if [ -s "$NOTES_FILE" ]; then
+            echo "has_custom=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_custom=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Create GitHub Release (Custom Notes)
+        uses: softprops/action-gh-release@v2
+        if: startsWith(github.ref, 'refs/tags/') && steps.release_notes.outputs.has_custom == 'true'
+        with:
+          files: output/qzxy-lite-*.apk
+          body_path: output/release-notes.md
+          generate_release_notes: false
+          draft: false
+          prerelease: false
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Create GitHub Release (Auto Notes)
+        uses: softprops/action-gh-release@v2
+        if: startsWith(github.ref, 'refs/tags/') && steps.release_notes.outputs.has_custom != 'true'
         with:
           files: output/qzxy-lite-*.apk
           generate_release_notes: true

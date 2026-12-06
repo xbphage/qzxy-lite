@@ -7,14 +7,20 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
@@ -32,8 +38,9 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
@@ -132,21 +139,35 @@ private fun QzxyNavHost() {
                 val cachedReady = UpdateManager.getVerifiedReadyUpdate(appContext, BuildConfig.VERSION_NAME)
                 if (!notifyWhenLatest &&
                     cachedReady != null &&
-                    UpdateDecision.shouldShowCachedReady(cachedReady.version, dismissedVersion, false)
+                    UpdateDecision.shouldShowCachedReady(
+                        cachedVersion = cachedReady.version,
+                        dismissedVersion = dismissedVersion,
+                        notifyWhenLatest = false,
+                        currentVersion = BuildConfig.VERSION_NAME,
+                        autoUpdateEnabled = currentAutoUpdateEnabled,
+                    )
                 ) {
                     // 先复用本地已校验完成的安装包提示，同时继续向远端核对是否有比 cachedReady 更新的版本
                     readyUpdate = cachedReady
                 }
 
                 val remote = UpdateManager.fetchLatest()
-                if (remote != null && !notifyWhenLatest) {
-                    lastAutoCheckAtMs = System.currentTimeMillis()
-                }
 
                 if (remote != null && UpdateManager.isNewer(remote.version, BuildConfig.VERSION_NAME)) {
                     if (cachedReady != null && !UpdateManager.isNewer(remote.version, cachedReady.version)) {
-                        if (UpdateDecision.shouldShowCachedReady(cachedReady.version, dismissedVersion, notifyWhenLatest)) {
-                            readyUpdate = cachedReady
+                        val syncedReady = UpdateManager.syncCachedMetadata(appContext, cachedReady, remote)
+                        if (!notifyWhenLatest) {
+                            lastAutoCheckAtMs = System.currentTimeMillis()
+                        }
+                        if (UpdateDecision.shouldShowCachedReady(
+                                cachedVersion = syncedReady.version,
+                                dismissedVersion = dismissedVersion,
+                                notifyWhenLatest = notifyWhenLatest,
+                                currentVersion = BuildConfig.VERSION_NAME,
+                                autoUpdateEnabled = currentAutoUpdateEnabled,
+                            )
+                        ) {
+                            readyUpdate = syncedReady
                         }
                         return@launch
                     }
@@ -156,8 +177,12 @@ private fun QzxyNavHost() {
                             cachedVersion = cachedReady?.version,
                             dismissedVersion = dismissedVersion,
                             notifyWhenLatest = notifyWhenLatest,
+                            autoUpdateEnabled = currentAutoUpdateEnabled,
                         )
                     ) {
+                        if (!notifyWhenLatest) {
+                            lastAutoCheckAtMs = System.currentTimeMillis()
+                        }
                         return@launch
                     }
                     if (notifyWhenLatest) {
@@ -167,14 +192,28 @@ private fun QzxyNavHost() {
                             Toast.LENGTH_SHORT,
                         ).show()
                     }
+                    val remoteForced = UpdateManager.isForceUpdate(remote.version, BuildConfig.VERSION_NAME)
                     val prepared = runCatching {
                         UpdateManager.prepareUpdateSilently(appContext, remote)
                     }
                     prepared.onSuccess {
-                        if (notifyWhenLatest || currentAutoUpdateEnabled) {
+                        if (!notifyWhenLatest) {
+                            lastAutoCheckAtMs = System.currentTimeMillis()
+                        }
+                        if (UpdateDecision.shouldPresentPreparedUpdate(
+                                preparedVersion = it.version,
+                                currentVersion = BuildConfig.VERSION_NAME,
+                                notifyWhenLatest = notifyWhenLatest,
+                                autoUpdateEnabled = currentAutoUpdateEnabled,
+                            )
+                        ) {
                             readyUpdate = it
                         }
                     }.onFailure { err ->
+                        // 强制更新后台下载失败时不推进检查时间戳，便于回到前台时尽快重试
+                        if (!notifyWhenLatest && !remoteForced) {
+                            lastAutoCheckAtMs = System.currentTimeMillis()
+                        }
                         if (notifyWhenLatest) {
                             Toast.makeText(
                                 appContext,
@@ -184,12 +223,27 @@ private fun QzxyNavHost() {
                         }
                     }
                 } else if (cachedReady != null) {
-                    if (notifyWhenLatest || dismissedVersion != cachedReady.version) {
+                    if (remote != null && !notifyWhenLatest) {
+                        lastAutoCheckAtMs = System.currentTimeMillis()
+                    }
+                    if (UpdateDecision.shouldShowCachedReady(
+                            cachedVersion = cachedReady.version,
+                            dismissedVersion = dismissedVersion,
+                            notifyWhenLatest = notifyWhenLatest,
+                            currentVersion = BuildConfig.VERSION_NAME,
+                            autoUpdateEnabled = currentAutoUpdateEnabled,
+                        )
+                    ) {
                         readyUpdate = cachedReady
                     }
-                } else if (remote != null && notifyWhenLatest) {
-                    Toast.makeText(appContext, "当前已是最新版本 ${BuildConfig.VERSION_NAME}", Toast.LENGTH_SHORT).show()
-                } else if (remote == null && notifyWhenLatest) {
+                } else if (remote != null) {
+                    if (!notifyWhenLatest) {
+                        lastAutoCheckAtMs = System.currentTimeMillis()
+                    }
+                    if (notifyWhenLatest) {
+                        Toast.makeText(appContext, "当前已是最新版本 ${BuildConfig.VERSION_NAME}", Toast.LENGTH_SHORT).show()
+                    }
+                } else if (notifyWhenLatest) {
                     Toast.makeText(appContext, "检查更新失败，请稍后再试", Toast.LENGTH_SHORT).show()
                 }
             } finally {
@@ -200,7 +254,7 @@ private fun QzxyNavHost() {
 
     val currentCheckUpdate by rememberUpdatedState<(Boolean) -> Unit> { checkUpdate(it) }
 
-    // 从后台切回前台时：1) 主动续期登录会话；2) 距上次远端检查超过间隔时自动重检更新，避免发现旧版本后不再检出更新版本
+    // 从后台切回前台时：1) 主动续期登录会话；2) 距上次远端检查超过间隔时自动重检更新（即使关闭常规自动更新，仍检查第二/第一版本号强更）。
     val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
         val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
@@ -211,7 +265,6 @@ private fun QzxyNavHost() {
                 val now = System.currentTimeMillis()
                 if (hasCompletedInitialAutoCheck &&
                     currentDisclaimerAccepted &&
-                    currentAutoUpdateEnabled &&
                     now - lastAutoCheckAtMs >= AUTO_CHECK_INTERVAL_MS
                 ) {
                     currentCheckUpdate(false)
@@ -222,12 +275,21 @@ private fun QzxyNavHost() {
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    LaunchedEffect(disclaimerAccepted, autoUpdateEnabled) {
-        if (disclaimerAccepted && autoUpdateEnabled) {
+    LaunchedEffect(disclaimerAccepted) {
+        if (disclaimerAccepted) {
             if (!hasCompletedInitialAutoCheck) {
                 delay(1_500)
                 hasCompletedInitialAutoCheck = true
             }
+            checkUpdate(notifyWhenLatest = false)
+        }
+    }
+
+    var prevAutoUpdateEnabled by remember { mutableStateOf(autoUpdateEnabled) }
+    LaunchedEffect(autoUpdateEnabled) {
+        val turnedOn = !prevAutoUpdateEnabled && autoUpdateEnabled
+        prevAutoUpdateEnabled = autoUpdateEnabled
+        if (turnedOn && hasCompletedInitialAutoCheck && currentDisclaimerAccepted) {
             checkUpdate(notifyWhenLatest = false)
         }
     }
@@ -352,61 +414,106 @@ private fun QzxyNavHost() {
         )
     }
 
-    // —— 更新就绪弹窗：安装包已提前静默下载并通过签名校验，点击直接安装。 ——
-    readyUpdate?.let { ready ->
-        AlertDialog(
-            onDismissRequest = {
-                dismissedVersion = ready.version
-                readyUpdate = null
-            },
-            title = { Text("新版本 ${ready.version} 已准备就绪") },
-            text = {
-                Column(Modifier.fillMaxWidth()) {
-                    Text(
-                        ready.notes.ifBlank { "本次更新包含问题修复与体验优化。" },
-                        style = androidx.compose.material3.MaterialTheme.typography.bodyMedium,
-                        maxLines = 8,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    androidx.compose.foundation.layout.Spacer(Modifier.padding(top = 10.dp))
-                    Text(
-                        "安装包已在本地下载完成并完成签名校验。",
-                        style = androidx.compose.material3.MaterialTheme.typography.bodySmall,
-                        color = androidx.compose.material3.MaterialTheme.colorScheme.primary,
-                    )
-                    TextButton(
-                        onClick = {
-                            UpdateManager.setAutoUpdateEnabled(appContext, false)
-                            readyUpdate = null
-                            Toast.makeText(appContext, "已关闭自动检查更新，可在「我的」中重新开启", Toast.LENGTH_SHORT).show()
-                        },
-                    ) {
-                        Text("关闭自动更新")
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        if (!UpdateManager.canInstall(appContext)) {
-                            UpdateManager.requestInstallPermission(appContext)
-                            return@TextButton
-                        }
-                        UpdateManager.install(appContext, ready.installUri)
-                    },
-                ) {
-                    Text("立即安装")
-                }
-            },
-            dismissButton = {
-                TextButton(
-                    onClick = {
+    // —— 更新就绪弹窗：安装包已提前静默下载并通过签名校验，点击直接安装；第二/第一版本号升级时不可取消。 ——
+    if (disclaimerAccepted) {
+        readyUpdate?.let { ready ->
+            val isForced = UpdateManager.isForceUpdate(ready.version, BuildConfig.VERSION_NAME)
+            val releaseTitle = UpdateDecision.displayReleaseTitle(ready.title, ready.version)
+            val releaseNotes = UpdateDecision.extractClientNotes(ready.notes)
+            AlertDialog(
+                onDismissRequest = {
+                    if (!isForced) {
                         dismissedVersion = ready.version
                         readyUpdate = null
-                    },
-                ) { Text("稍后") }
-            },
-        )
+                    }
+                },
+                properties = DialogProperties(
+                    dismissOnBackPress = !isForced,
+                    dismissOnClickOutside = !isForced,
+                ),
+                title = {
+                    Text(if (isForced) "需要更新至 ${ready.version}" else "新版本 ${ready.version} 已准备就绪")
+                },
+                text = {
+                    Column(Modifier.fillMaxWidth()) {
+                        if (releaseTitle != null) {
+                            Text(
+                                releaseTitle,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            Spacer(Modifier.height(6.dp))
+                        }
+                        Column(
+                            Modifier
+                                .fillMaxWidth()
+                                .heightIn(max = 260.dp)
+                                .verticalScroll(rememberScrollState()),
+                        ) {
+                            Text(
+                                releaseNotes.ifBlank {
+                                    if (isForced) "本次包含重要版本升级，请安装后继续使用。"
+                                    else "本次更新包含问题修复与体验优化。"
+                                },
+                                style = MaterialTheme.typography.bodyMedium,
+                            )
+                        }
+                        Spacer(Modifier.height(10.dp))
+                        if (isForced) {
+                            Text(
+                                "当前版本 v${BuildConfig.VERSION_NAME} 已停止兼容，需安装此版本后继续使用。",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error,
+                            )
+                            Spacer(Modifier.height(4.dp))
+                        }
+                        Text(
+                            "安装包已在本地下载完成并完成签名校验。",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                        if (!isForced) {
+                            TextButton(
+                                onClick = {
+                                    UpdateManager.setAutoUpdateEnabled(appContext, false)
+                                    readyUpdate = null
+                                    Toast.makeText(appContext, "已关闭常规自动更新，可在「我的」中重新开启", Toast.LENGTH_SHORT).show()
+                                },
+                            ) {
+                                Text("关闭自动更新")
+                            }
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            if (!UpdateManager.canInstall(appContext)) {
+                                UpdateManager.requestInstallPermission(appContext)
+                                return@TextButton
+                            }
+                            UpdateManager.install(appContext, ready.installUri)
+                        },
+                    ) {
+                        Text("立即安装")
+                    }
+                },
+                dismissButton = {
+                    if (isForced) {
+                        TextButton(
+                            onClick = { (appContext as? Activity)?.finishAffinity() },
+                        ) { Text("退出应用") }
+                    } else {
+                        TextButton(
+                            onClick = {
+                                dismissedVersion = ready.version
+                                readyUpdate = null
+                            },
+                        ) { Text("稍后") }
+                    }
+                },
+            )
+        }
     }
 }
 

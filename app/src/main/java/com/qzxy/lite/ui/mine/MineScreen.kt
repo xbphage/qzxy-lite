@@ -186,7 +186,11 @@ fun MineScreen(
                         Column(Modifier.weight(1f)) {
                             Text("自动检查并下载更新", style = MaterialTheme.typography.titleSmall)
                             Text(
-                                if (autoUpdateEnabled) "启动时自动检查新版并静默下载" else "已关闭自动更新（仍可点击上方手动检查）",
+                                if (autoUpdateEnabled) {
+                                    "启动时自动检查新版并静默下载"
+                                } else {
+                                    "已关闭常规自动更新（大版本升级仍会提醒，也可手动检查）"
+                                },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
