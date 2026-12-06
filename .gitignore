@@ -21,3 +21,6 @@ apk/
 *.har
 *.dex
 scratch/
+
+# 实验分支的 worker 目录及其本地依赖/缓存（不在当前分支跟踪）
+/worker/
