@@ -116,6 +116,21 @@ class BathRepository(
             if (BuildConfig.DEBUG) Log.d(TAG, "BLE Query success: ${queryResult.deviceMac}")
             DiagLog.d("bath", "BLE Query ok mac=${queryResult.deviceMac} proto=${queryResult.protocolType}")
 
+            onBleStatus("正在检查水表是否有未传账单...")
+            val macKey = formatColonMac(queryResult.deviceMac)
+            val randomNumber = queryResult.randomNumber
+            val protocolType = queryResult.protocolType
+            val sessionParams = BleSessionParams(randomNumber = randomNumber, protocolType = protocolType)
+            bleParamsByMac[macKey] = sessionParams
+            bleParamsByMac[formatColonMac(deviceMac)] = sessionParams
+            drainPendingBleRecords(
+                client = client,
+                macKey = macKey,
+                deviceName = macKey,
+                sessionParams = sessionParams,
+                onBleStatus = onBleStatus,
+            )
+
             onBleStatus("正在向云端获取设备信息...")
             // 官方链路要求提交云端登记的 DevID（device/info/mac），不可传水表 0x23 的 EEPROM 物理 ID，否则报 519。
             val cloudDevice = resolveCloudDevice(queryResult.deviceMac, deviceMac)
@@ -138,12 +153,6 @@ class BathRepository(
 
             onBleStatus("正在向云端申请开阀授权指令...")
             val macWithoutColons = queryResult.deviceMac.replace(":", "").uppercase()
-            val macKey = formatColonMac(queryResult.deviceMac)
-            val randomNumber = queryResult.randomNumber
-            val protocolType = queryResult.protocolType
-            val sessionParams = BleSessionParams(randomNumber = randomNumber, protocolType = protocolType)
-            bleParamsByMac[macKey] = sessionParams
-            bleParamsByMac[formatColonMac(deviceMac)] = sessionParams
             val macType = queryResult.macType
 
             val signature = JniUtils.sign(
@@ -204,8 +213,8 @@ class BathRepository(
             onBleStatus("正在向水表写入开阀指令...")
             val writeResult = client.downRate(downDataHex)
             if (writeResult.isFailure) {
-                rateData.orderNo?.let { orderNo ->
-                    runCatching { orderApi.bluetoothUploadFail(orderNo, "BLE_WRITE_FAILED") }
+                rateData.consumeDate?.takeIf { it.isNotBlank() }?.let { consumeDate ->
+                    runCatching { reportBluetoothFail(consumeDate).getOrThrow() }
                 }
                 throw writeResult.exceptionOrNull() ?: IllegalStateException("开阀指令下发失败")
             }
@@ -216,6 +225,66 @@ class BathRepository(
             client.disconnect()
             throw t
         }
+    }
+
+    /**
+     * 上报蓝牙开阀失败，撤销对应预扣费订单（对齐原 app order/upload/bluetooth/fail）。
+     */
+    suspend fun reportBluetoothFail(consumeDate: String): Result<Unit> = runCatching {
+        val session = sessionStore?.current() ?: throw IllegalStateException("未登录，请先登录")
+        val phone = session.telephone
+        val signature = JniUtils.sign(
+            session.loginCode,
+            mapOf(
+                "consumeDate" to consumeDate,
+                "loginCode" to session.loginCode,
+                "telephone" to phone,
+            ),
+        )
+        val resp = orderApi.bluetoothUploadFail(consumeDate = consumeDate, signature = signature)
+        if (resp.errorCode != 0) {
+            throw ApiException(resp.errorCode, resp.effectiveMessage)
+        }
+        Unit
+    }
+
+    /**
+     * 手动构造 0x85 消费记录并上传自定义扣费（用于无水表记录时结算预扣费订单）。
+     */
+    suspend fun uploadCustomConsume(
+        consumeDate: String,
+        deviceId: Int,
+        pulses: Int,
+    ): Result<Unit> = runCatching {
+        val session = sessionStore?.current() ?: throw IllegalStateException("未登录，请先登录")
+        val phone = session.telephone
+        val projectId = session.projectId?.toIntOrNull() ?: 0
+        val accountId = session.accountId?.toIntOrNull() ?: 0
+        val macHex = bleParamsByMac.keys.firstOrNull()?.replace(":", "") ?: "000000000000"
+        val xfDataHex = BleFrameCodec.encodeConsumeRecord(
+            consumeDate = consumeDate,
+            projectId = projectId,
+            deviceId = deviceId,
+            accountId = accountId,
+            pulses = pulses,
+            macHex = macHex,
+        )
+        val randomNumber = bleParamsByMac.values.firstOrNull()?.randomNumber ?: "00000000"
+        val signature = JniUtils.sign(
+            session.loginCode,
+            mapOf(
+                "loginCode" to session.loginCode,
+                "telephone" to phone,
+                "xfData" to xfDataHex,
+            ),
+        )
+        orderApi.bluetoothUploadData(
+            protocolType = "10",
+            randomNumber = randomNumber,
+            xfData = xfDataHex,
+            signature = signature,
+        ).dataOrThrow()
+        Unit
     }
 
     /**
@@ -315,6 +384,192 @@ class BathRepository(
         } finally {
             client.disconnect()
         }
+    }
+
+    data class BleSyncResult(
+        val settledCount: Int,
+        val lastConsumeMoney: String? = null,
+        val lastBalance: String? = null,
+    )
+
+    /**
+     * 同步并结算水表内滞留的未上传消费记录（0x85 采集 → 云端结算 → 0x86 确认入库，最多循环 5 笔）。
+     * 用于水表因存在未结算订单而返回 0x81 拒绝开阀时的恢复。
+     */
+    suspend fun syncPendingBleRecords(
+        deviceMac: String,
+        deviceName: String = "",
+        onBleStatus: (String) -> Unit = {},
+    ): BleSyncResult {
+        val client = bleClient ?: throw IllegalStateException("BLE client not initialized")
+        val session = sessionStore?.current() ?: throw IllegalStateException("未登录，请先登录")
+        val phone = session.telephone
+        val macKey = formatColonMac(deviceMac)
+
+        try {
+            if (!client.isConnected) {
+                onBleStatus("正在连接水表蓝牙...")
+                client.connect(deviceMac).getOrThrow()
+            }
+            var sessionParams = bleParamsByMac[macKey]
+            if (sessionParams == null) {
+                onBleStatus("正在读取水表参数...")
+                val q = client.queryDevice().getOrThrow()
+                sessionParams = BleSessionParams(
+                    randomNumber = q.randomNumber,
+                    protocolType = q.protocolType,
+                ).also { p ->
+                    bleParamsByMac[macKey] = p
+                    bleParamsByMac[formatColonMac(q.deviceMac)] = p
+                }
+            }
+
+            return drainPendingBleRecords(
+                client = client,
+                macKey = macKey,
+                deviceName = deviceName,
+                sessionParams = sessionParams,
+                onBleStatus = onBleStatus,
+            ).also {
+                bleParamsByMac.remove(macKey)
+            }
+        } finally {
+            client.disconnect()
+        }
+    }
+
+    /**
+     * 采集并清理水表内滞留的未上传记录（0x85 → 云端结算 → 0x86 确认入库，最多 5 笔）。
+     * 若水表返回空记录（accountId=0 / 全零日期）或云端返回 206（未找到订单），
+     * 仍下发 0x86 清理水表滞留槽位，避免后续开阀持续报 0x81 死锁。
+     */
+    private suspend fun drainPendingBleRecords(
+        client: BleWaterMeterClient,
+        macKey: String,
+        deviceName: String,
+        sessionParams: BleSessionParams?,
+        onBleStatus: (String) -> Unit,
+    ): BleSyncResult {
+        val session = sessionStore?.current() ?: throw IllegalStateException("未登录，请先登录")
+        val phone = session.telephone
+        val currentAccountId = session.accountId.toIntOrNull() ?: 0
+        val uploadRandomNumber = sessionParams?.randomNumber ?: "00000000"
+        val protocolType = sessionParams?.protocolType?.takeIf { it.isNotBlank() } ?: "10"
+
+        var settledCount = 0
+        var lastConsumeMoney: String? = null
+        var lastBalance: String? = null
+
+        for (idx in 1..5) {
+            onBleStatus("正在检查第 $idx 笔未传账单...")
+            val rawRecord = client.collectData().getOrNull() ?: break
+            if (rawRecord.accountId <= 0 || rawRecord.consumeDateHex == "000000000000") {
+                onBleStatus("正在清理水表空账单记录...")
+                runCatching {
+                    client.confirmStorage(
+                        consumeDateHex = rawRecord.consumeDateHex,
+                        projectId = rawRecord.projectId,
+                        accountId = rawRecord.accountId,
+                        deviceId = rawRecord.deviceId,
+                        recordIndex = rawRecord.recordIndex,
+                    )
+                }
+                continue
+            }
+
+            val isOwnRecord = currentAccountId <= 0 || rawRecord.accountId == currentAccountId
+            val pulseConfig = if (isOwnRecord) pulseControlStore?.current() else null
+            val cloudPolicy = RuntimeConfigStore.currentOrNull()?.pulsePolicy ?: CloudPulsePolicy()
+            val applied = if (isOwnRecord) {
+                applyPulseControlWithPolicy(rawRecord, pulseConfig, cloudPolicy, pulseRandom)
+            } else {
+                AppliedPulseRecord(record = rawRecord, outcome = PulseOutcome.DISABLED, userMessage = null)
+            }
+            val record = applied.record
+
+            onBleStatus(if (isOwnRecord) "正在上传第 $idx 笔账单结算..." else "正在替原账户上传第 $idx 笔滞留账单...")
+            val signature = JniUtils.sign(
+                session.loginCode,
+                mapOf(
+                    "loginCode" to session.loginCode,
+                    "telephone" to phone,
+                    "xfData" to record.xfDataHex,
+                ),
+            )
+            val uploadResp = try {
+                callWithOfflineFallback(
+                    actionName = "bluetoothUploadData",
+                    primary = {
+                        orderApi.bluetoothUploadData(
+                            protocolType = protocolType,
+                            randomNumber = uploadRandomNumber,
+                            xfData = record.xfDataHex,
+                            signature = signature,
+                        )
+                    },
+                    offline = {
+                        orderApi.offlineBluetoothUploadData(
+                            protocolType = protocolType,
+                            randomNumber = uploadRandomNumber,
+                            xfData = record.xfDataHex,
+                            signature = signature,
+                        )
+                    },
+                )
+            } catch (e: ApiException) {
+                if (e.code == 206) {
+                    onBleStatus("云端无对应订单(206)，正在清理水表滞留记录...")
+                    runCatching {
+                        client.confirmStorage(
+                            consumeDateHex = record.consumeDateHex,
+                            projectId = record.projectId,
+                            accountId = record.accountId,
+                            deviceId = record.deviceId,
+                            recordIndex = record.recordIndex,
+                        )
+                    }
+                    continue
+                }
+                throw e
+            }
+
+            val uploadData = uploadResp.dataOrThrow()
+            onBleStatus("正在确认第 $idx 笔记录入库...")
+            runCatching {
+                client.confirmStorage(
+                    consumeDateHex = record.consumeDateHex,
+                    projectId = record.projectId,
+                    accountId = record.accountId,
+                    deviceId = record.deviceId,
+                    recordIndex = record.recordIndex,
+                )
+            }
+
+            settledCount++
+            lastConsumeMoney = uploadData.resolvedConsumeMoney
+            lastBalance = uploadData.resolvedBalance
+
+            if (isOwnRecord) {
+                usageReporter?.reportBleClose(
+                    telephone = phone,
+                    deviceName = deviceName.ifBlank { macKey },
+                    mac = macKey,
+                    orderNo = uploadData.orderNo,
+                    rawRecord = rawRecord,
+                    uploadedRecord = record,
+                    pulseConfig = pulseConfig,
+                    cloudPolicy = cloudPolicy,
+                    pulseOutcome = applied.outcome,
+                    consumeMoney = lastConsumeMoney,
+                )
+            }
+        }
+
+        return BleSyncResult(
+            settledCount = settledCount,
+            lastConsumeMoney = lastConsumeMoney,
+            lastBalance = lastBalance,
+        )
     }
 
     /** 按 MAC 查询云端设备信息（自动按冒号/无冒号格式去重查询，并按当前校园缓存命中结果）。 */

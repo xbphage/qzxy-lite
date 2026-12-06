@@ -453,6 +453,43 @@ class BathViewModel(
         return null
     }
 
+    /** 同步并结算水表内滞留的未上传记录（用于开阀报 0x81 时的恢复）。 */
+    fun syncBlePending() {
+        val mac = snCode
+        if (mac.isNullOrBlank()) {
+            setState { it.copy(error = "蓝牙 MAC 缺失，无法同步账单") }
+            return
+        }
+        if (_state.value.busy || _state.value.phase != BathPhase.IDLE || !markActionAccepted()) return
+        viewModelScope.launch {
+            setState { it.copy(busy = true, error = null, message = "正在同步水表未结算账单...") }
+            try {
+                val res = bath.syncPendingBleRecords(mac, _state.value.deviceLabel) { status ->
+                    setState { it.copy(bleStatus = status, message = status) }
+                }
+                val msg = if (res.settledCount > 0) {
+                    val balanceText = (wallet?.refreshBalanceQuietly() ?: res.lastBalance)
+                        ?.takeIf { it.isNotBlank() }
+                        ?.let { "，当前余额 ¥$it" }
+                        .orEmpty()
+                    "已同步结算 ${res.settledCount} 笔未传账单$balanceText，现在可以重新开阀"
+                } else {
+                    "水表内没有未上传的消费记录"
+                }
+                setState { it.copy(busy = false, bleStatus = null, message = msg, error = null) }
+            } catch (t: Throwable) {
+                DiagLog.d("bath", "BLE sync pending failed: ${t.message}")
+                setState {
+                    it.copy(
+                        busy = false,
+                        bleStatus = null,
+                        error = "同步未结账单失败：${t.toUserMessage()}。请保持靠近水表重试",
+                    )
+                }
+            }
+        }
+    }
+
     fun clearError() = setState { it.copy(error = null, message = null) }
 
     private fun setState(transform: (BathUiState) -> BathUiState) {

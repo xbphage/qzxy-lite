@@ -131,12 +131,12 @@ interface OrderApi {
         @Field("signature") signature: String,
     ): ApiResponse<BluetoothUploadData>
 
-    /** 蓝牙水表开阀失败上报。 */
+    /** 蓝牙水表开阀失败上报（对齐原 app order/upload/bluetooth/fail）。 */
     @FormUrlEncoded
     @POST("order/upload/bluetooth/fail")
     suspend fun bluetoothUploadFail(
-        @Field("orderNo") orderNo: String,
-        @Field("reason") reason: String? = null,
+        @Field("consumeDate") consumeDate: String,
+        @Field("signature") signature: String,
     ): ApiResponse<JsonObject>
 
     /** 浴室订单关闭状态同步。 */

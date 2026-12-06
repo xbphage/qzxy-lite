@@ -37,6 +37,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -72,7 +73,12 @@ import java.time.LocalDate
 @Composable
 fun BillDetailScreen(onBack: () -> Unit) {
     val context = LocalContext.current
-    val vm: BillDetailViewModel = viewModel { BillDetailViewModel(context.appContainer.billRepository) }
+    val vm: BillDetailViewModel = viewModel {
+        BillDetailViewModel(
+            bill = context.appContainer.billRepository,
+            bath = context.appContainer.bathRepository,
+        )
+    }
     val state by vm.state.collectAsState()
     val qz = LocalQzColors.current
     var monthMenuOpen by remember { mutableStateOf(false) }
@@ -260,9 +266,51 @@ fun BillDetailScreen(onBack: () -> Unit) {
                         DetailRow("实扣金额", money(bill.consumeMoneyReal))
                         DetailRow("赠送抵扣", money(bill.consumeMoneyGiven))
                         DetailRow("支付方式", bill.typeName)
+                        if (bill.upState == "0" && !bill.consumeDate.isNullOrBlank()) {
+                            var customPulsesText by remember(bill.orderId) { mutableStateOf("50") }
+                            OutlinedTextField(
+                                value = customPulsesText,
+                                onValueChange = { input -> customPulsesText = input.filter { it.isDigit() } },
+                                label = { Text("自定义扣费脉冲（最小50）") },
+                                singleLine = true,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 8.dp),
+                            )
+                            TextButton(
+                                onClick = {
+                                    val pulses = customPulsesText.toIntOrNull() ?: 50
+                                    val devId = bill.deviceId.toIntOrNull() ?: 0
+                                    vm.uploadCustomConsume(bill.consumeDate, devId, pulses)
+                                },
+                                enabled = !state.revoking,
+                            ) {
+                                Text(if (state.revoking) "提交中..." else "上传自定义扣费")
+                            }
+                        }
+                        state.revokeMessage?.let { msg ->
+                            Text(
+                                text = msg,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.padding(top = 6.dp),
+                            )
+                        }
                     }
                     ScrollMoreHint(visible = detailScroll.canScrollForward)
                 }
+            },
+            dismissButton = if (bill.upState == "0" && !bill.consumeDate.isNullOrBlank()) {
+                {
+                    TextButton(
+                        onClick = { vm.revokePreDeduct(bill.consumeDate) },
+                        enabled = !state.revoking,
+                    ) {
+                        Text(if (state.revoking) "撤销中..." else "撤销预扣费")
+                    }
+                }
+            } else {
+                null
             },
             confirmButton = {
                 TextButton(onClick = { vm.select(null) }) { Text("关闭") }

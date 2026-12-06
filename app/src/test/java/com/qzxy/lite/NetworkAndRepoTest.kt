@@ -171,7 +171,7 @@ class NetworkAndRepoTest {
             override suspend fun offlineBluetoothUploadData(
                 protocolType: String, randomNumber: String, xfData: String, signature: String,
             ) = ApiResponse<BluetoothUploadData>()
-            override suspend fun bluetoothUploadFail(orderNo: String, reason: String?) = ApiResponse<JsonObject>()
+            override suspend fun bluetoothUploadFail(consumeDate: String, signature: String) = ApiResponse<JsonObject>()
             override suspend fun bathroomOrderClosed(orderNo: String) = ApiResponse<JsonObject>()
         }
 

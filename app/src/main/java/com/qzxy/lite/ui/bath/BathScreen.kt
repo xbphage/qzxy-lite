@@ -131,6 +131,15 @@ fun BathScreen(
                     onClose = vm::close,
                     onBack = onBack,
                 )
+                if (state.isBleMode && state.phase == BathPhase.IDLE) {
+                    Spacer(Modifier.height(14.dp))
+                    androidx.compose.material3.OutlinedButton(
+                        onClick = vm::syncBlePending,
+                        enabled = !state.busy,
+                    ) {
+                        Text("同步/结算水表未传账单")
+                    }
+                }
                 Spacer(Modifier.height(24.dp))
                 Text(
                     text = statusText(state),

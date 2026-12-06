@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.qzxy.lite.core.asYuanOrNull
 import com.qzxy.lite.core.formatYuan
+import com.qzxy.lite.data.repository.BathRepository
 import com.qzxy.lite.data.repository.BillItem
 import com.qzxy.lite.data.repository.BillRepository
 import com.qzxy.lite.ui.common.toUserMessage
@@ -24,11 +25,16 @@ data class BillDetailUiState(
     val bills: List<BillItem> = emptyList(),
     val selected: BillItem? = null,
     val loading: Boolean = false,
+    val revoking: Boolean = false,
+    val revokeMessage: String? = null,
     val error: String? = null,
 )
 
 /** 账单明细页：顶部月份 + 类型（消费/充值）筛选，下方账单详细列表，点卡片看全部字段。 */
-class BillDetailViewModel(private val bill: BillRepository) : ViewModel() {
+class BillDetailViewModel(
+    private val bill: BillRepository,
+    private val bath: BathRepository,
+) : ViewModel() {
 
     private val _state = MutableStateFlow(BillDetailUiState())
     val state: StateFlow<BillDetailUiState> = _state.asStateFlow()
@@ -74,7 +80,41 @@ class BillDetailViewModel(private val bill: BillRepository) : ViewModel() {
         load()
     }
 
-    fun select(item: BillItem?) = _state.update { it.copy(selected = item) }
+    fun select(item: BillItem?) = _state.update { it.copy(selected = item, revokeMessage = null) }
+
+    fun revokePreDeduct(consumeDate: String) {
+        if (_state.value.revoking) return
+        viewModelScope.launch {
+            _state.update { it.copy(revoking = true, revokeMessage = null) }
+            bath.reportBluetoothFail(consumeDate)
+                .onSuccess {
+                    _state.update { it.copy(revoking = false, revokeMessage = "已提交撤销请求，请刷新查看状态") }
+                    load()
+                }
+                .onFailure { t ->
+                    _state.update { it.copy(revoking = false, revokeMessage = "撤销失败：${t.toUserMessage()}") }
+                }
+        }
+    }
+
+    fun uploadCustomConsume(consumeDate: String, deviceId: Int, pulses: Int) {
+        if (_state.value.revoking) return
+        if (pulses < 50 || pulses % 50 != 0) {
+            _state.update { it.copy(revokeMessage = "脉冲数必须 >= 50 且为 50 的倍数") }
+            return
+        }
+        viewModelScope.launch {
+            _state.update { it.copy(revoking = true, revokeMessage = null) }
+            bath.uploadCustomConsume(consumeDate = consumeDate, deviceId = deviceId, pulses = pulses)
+                .onSuccess {
+                    _state.update { it.copy(revoking = false, revokeMessage = "已上传自定义扣费（${pulses}脉冲），请刷新查看状态") }
+                    load()
+                }
+                .onFailure { t ->
+                    _state.update { it.copy(revoking = false, revokeMessage = "上传失败：${t.toUserMessage()}") }
+                }
+        }
+    }
 
     /** 从账单响应提取详细账单条目（嵌套 consumeBillDTO / rechargeBillDTO）。 */
     private fun extractBills(el: JsonElement): List<BillItem> {
@@ -113,6 +153,7 @@ class BillDetailViewModel(private val bill: BillRepository) : ViewModel() {
                     consumeMoneyReal = money(consume, "consumeMoneyReal"),
                     consumeMoneyGiven = money(consume, "consumeMoneyGiven"),
                     dealMoney = money(consume, "dealMoney"),
+                    deviceId = f(consume, "deviceId"),
                 )
                 recharge != null -> BillItem(
                     kind = "充值",

@@ -29,4 +29,5 @@ data class BillItem(
     val consumeMoneyGiven: String = "",
     val dealMoney: String = "",
     val typeName: String = "",
+    val deviceId: String = "",
 )

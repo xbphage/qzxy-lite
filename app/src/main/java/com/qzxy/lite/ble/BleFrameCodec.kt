@@ -198,6 +198,59 @@ object BleFrameCodec {
         )
     }
 
+    /**
+     * 按目标脉冲数改写采集消费记录中的计费/消耗脉冲字段（payload 偏移 28..31），
+     * 保留水表原样的偏移 32..35 字段（实测所有抓包中恒为 50，疑似最小计扣单位/保底脉冲）及其他流水元数据，
+     * 并重新生成用于云端上传与签名的 `xfDataHex`。
+     *
+     * 约束：目标脉冲数必须为 50 脉冲的整数倍且不少于 50 脉冲。
+     */
+    fun rewriteConsumePulses(record: BleConsumeRecord, targetPulses: Int): BleConsumeRecord {
+        require(targetPulses >= 50 && targetPulses % 50 == 0) {
+            "目标脉冲数必须 >= 50 且为 50 的倍数: $targetPulses"
+        }
+        val payload = hexStringToByteArray(record.xfDataHex)
+        require(payload.size >= 36) {
+            "xfData 长度不足 36 字节，无法改写脉冲字段: ${payload.size}"
+        }
+        writeInt32(payload, 28, targetPulses)
+        return record.copy(
+            pulses = targetPulses,
+            xfDataHex = payload.toHexString(uppercase = false),
+        )
+    }
+
+    /**
+     * 根据账单信息构造一条 0x85 消费记录帧（用于无水表记录时手动上传自定义扣费/结算）。
+     *
+     * @param consumeDate 格式 "yyyy-MM-dd HH:mm:ss"
+     */
+    fun encodeConsumeRecord(
+        consumeDate: String,
+        projectId: Int,
+        deviceId: Int,
+        accountId: Int,
+        pulses: Int,
+        deductPulses: Int = 50,
+        macHex: String = "000000000000",
+    ): String {
+        val digits = consumeDate.filter { it.isDigit() }
+        // "2026-12-06 21:28:00" -> "261206212800" (12 digits = 6 BCD bytes)
+        val bcdHex = if (digits.length >= 14) digits.substring(2, 14) else digits.padEnd(12, '0').take(12)
+        val dateBytes = hexStringToByteArray(bcdHex)
+        val macBytes = hexStringToByteArray(macHex.replace(":", "").padEnd(12, '0').take(12))
+        val payload = ByteArray(42)
+        payload[0] = STATUS_SUCCESS
+        System.arraycopy(dateBytes, 0, payload, 1, minOf(6, dateBytes.size))
+        writeInt32(payload, 7, projectId)
+        writeInt32(payload, 11, deviceId)
+        writeInt32(payload, 15, accountId)
+        writeInt32(payload, 28, pulses)
+        writeInt32(payload, 32, deductPulses)
+        System.arraycopy(macBytes, 0, payload, 36, minOf(6, macBytes.size))
+        return payload.toHexString(uppercase = false)
+    }
+
     private fun writeInt32(buf: ByteArray, offset: Int, value: Int) {
         buf[offset] = ((value shr 24) and 0xFF).toByte()
         buf[offset + 1] = ((value shr 16) and 0xFF).toByte()
