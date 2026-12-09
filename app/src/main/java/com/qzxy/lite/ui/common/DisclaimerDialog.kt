@@ -50,10 +50,6 @@ fun DisclaimerDialog(
     onAccept: () -> Unit,
     onDecline: () -> Unit = {},
 ) {
-    var confirmInput by rememberSaveable { mutableStateOf("") }
-    val trimmedInput = confirmInput.trim()
-    val matches = !requireConfirmTyping || trimmedInput == DisclaimerStore.REQUIRED_CONFIRM_TEXT
-    val showMismatch = requireConfirmTyping && confirmInput.isNotEmpty() && !matches
     val clausesScroll = rememberScrollState()
 
     AlertDialog(
@@ -140,10 +136,6 @@ fun DisclaimerDialog(
                             "4. 功能限制",
                             "不保证稳定性，目前仅“洗澡”功能经过测试，不建议使用其他功能。实际扣费以官方为准。",
                         )
-                        DisclaimerClause(
-                            "5. 禁止传播",
-                            "仅供个人学习，严禁在任何国内平台传播或分发。",
-                        )
 
                         Text(
                             "继续使用即代表您同意以上内容并自愿承担相关风险；如有异议，请立即停止使用并卸载本软件。",
@@ -174,49 +166,6 @@ fun DisclaimerDialog(
                     visible = clausesScroll.canScrollForward,
                     text = "向下滑动阅读完整声明",
                 )
-
-                if (requireConfirmTyping) {
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
-                    Surface(
-                        color = MaterialTheme.colorScheme.surfaceVariant,
-                        shape = MaterialTheme.shapes.small,
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Column(
-                            Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                            verticalArrangement = Arrangement.spacedBy(2.dp),
-                        ) {
-                            Text(
-                                "请输入以下文字以确认：",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            Text(
-                                DisclaimerStore.REQUIRED_CONFIRM_TEXT,
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.primary,
-                            )
-                        }
-                    }
-
-                    OutlinedTextField(
-                        value = confirmInput,
-                        onValueChange = { confirmInput = it },
-                        label = { Text("确认声明") },
-                        placeholder = { Text(DisclaimerStore.REQUIRED_CONFIRM_TEXT) },
-                        isError = showMismatch,
-                        supportingText = {
-                            Text(
-                                if (showMismatch) "请完整准确输入上方确认文字"
-                                else "输完后“同意并继续”按钮将自动激活",
-                            )
-                        },
-                        maxLines = 2,
-                        shape = MaterialTheme.shapes.medium,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
             }
         },
         dismissButton = if (requireConfirmTyping) {
@@ -231,7 +180,6 @@ fun DisclaimerDialog(
         confirmButton = {
             Button(
                 onClick = onAccept,
-                enabled = matches,
             ) {
                 Text(if (requireConfirmTyping) "同意并继续" else "我已知晓")
             }
