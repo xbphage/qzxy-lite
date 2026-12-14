@@ -81,7 +81,7 @@ interface OrderApi {
 
     /** 蓝牙脱机水表开阀下单（获取下发给水表的 downData 指令）。 */
     @FormUrlEncoded
-    @POST("order/downRate/bluetooth/rateOrder")
+    @POST("order/bluetooth/app/downRate/rateOrder")
     suspend fun bluetoothRateOrder(
         @Field("deviceId") deviceId: String,
         @Field("macAddress") macAddress: String,
@@ -113,7 +113,7 @@ interface OrderApi {
 
     /** 蓝牙脱机水表消费数据上传结算。 */
     @FormUrlEncoded
-    @POST("order/upload/bluetooth/data")
+    @POST("order/bluetooth/app/upload/data")
     suspend fun bluetoothUploadData(
         @Field("protocolType") protocolType: String,
         @Field("randomNumber") randomNumber: String,
@@ -133,7 +133,7 @@ interface OrderApi {
 
     /** 蓝牙水表开阀失败上报（对齐原 app order/upload/bluetooth/fail）。 */
     @FormUrlEncoded
-    @POST("order/upload/bluetooth/fail")
+    @POST("order/bluetooth/app/upload/fail")
     suspend fun bluetoothUploadFail(
         @Field("consumeDate") consumeDate: String,
         @Field("signature") signature: String,

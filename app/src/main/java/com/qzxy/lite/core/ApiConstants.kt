@@ -21,7 +21,7 @@ object ApiConstants {
     const val WFW_OFF = "https://wfwoff.china-qzxy.cn/"
 
     /** 公共参数 version 取值：与被分析客户端版本对齐 */
-    const val APP_VERSION = "6.5.28"
+    const val APP_VERSION = "6.5.31"
 
     /** 请求头 Config-Keys 的固定取值（notes/API.md §2 u0() Observed） */
     const val CONFIG_KEYS =

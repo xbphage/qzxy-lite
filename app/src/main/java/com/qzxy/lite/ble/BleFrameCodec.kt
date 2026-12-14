@@ -248,7 +248,16 @@ object BleFrameCodec {
         writeInt32(payload, 28, pulses)
         writeInt32(payload, 32, deductPulses)
         System.arraycopy(macBytes, 0, payload, 36, minOf(6, macBytes.size))
-        return payload.toHexString(uppercase = false)
+        return ensureFullConsumeFrame(payload.toHexString(uppercase = true))
+    }
+
+    /** 确保上传给云端的 xfData 为完整的 `#60002D818500...checksum16` 帧。 */
+    fun ensureFullConsumeFrame(xfDataOrFrame: String): String {
+        if (xfDataOrFrame.startsWith("#60")) return xfDataOrFrame
+        val bodyHex = "002D818500" + xfDataOrFrame.uppercase()
+        val bodyBytes = hexStringToByteArray(bodyHex)
+        val checksum = bodyBytes.drop(2).sumOf { it.toInt() and 0xFF } and 0xFF
+        return "#60" + bodyHex + "%02X16".format(checksum)
     }
 
     private fun writeInt32(buf: ByteArray, offset: Int, value: Int) {

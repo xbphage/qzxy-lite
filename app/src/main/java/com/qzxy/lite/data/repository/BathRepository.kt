@@ -330,12 +330,13 @@ class BathRepository(
             DiagLog.d("bath", "BLE Collect ok pulses=${record.pulses} idx=${record.recordIndex}")
 
             onBleStatus("正在上传水表账单并结算扣费...")
+            val uploadXfData = BleFrameCodec.ensureFullConsumeFrame(record.xfDataHex)
             val signature = JniUtils.sign(
                 session.loginCode,
                 mapOf(
                     "loginCode" to session.loginCode,
                     "telephone" to phone,
-                    "xfData" to record.xfDataHex,
+                    "xfData" to uploadXfData,
                 ),
             )
             val uploadRandomNumber = sessionParams?.randomNumber ?: "00000000"
@@ -347,7 +348,7 @@ class BathRepository(
                     orderApi.bluetoothUploadData(
                         protocolType = protocolType,
                         randomNumber = uploadRandomNumber,
-                        xfData = record.xfDataHex,
+                        xfData = uploadXfData,
                         signature = signature,
                     )
                 },
@@ -355,7 +356,7 @@ class BathRepository(
                     orderApi.offlineBluetoothUploadData(
                         protocolType = protocolType,
                         randomNumber = uploadRandomNumber,
-                        xfData = record.xfDataHex,
+                        xfData = uploadXfData,
                         signature = signature,
                     )
                 },
@@ -476,12 +477,13 @@ class BathRepository(
             val isOwnRecord = currentAccountId <= 0 || record.accountId == currentAccountId
 
             onBleStatus(if (isOwnRecord) "正在上传第 $idx 笔账单结算..." else "正在替原账户上传第 $idx 笔滞留账单...")
+            val uploadXfData = BleFrameCodec.ensureFullConsumeFrame(record.xfDataHex)
             val signature = JniUtils.sign(
                 session.loginCode,
                 mapOf(
                     "loginCode" to session.loginCode,
                     "telephone" to phone,
-                    "xfData" to record.xfDataHex,
+                    "xfData" to uploadXfData,
                 ),
             )
             val uploadResp = try {
@@ -491,7 +493,7 @@ class BathRepository(
                         orderApi.bluetoothUploadData(
                             protocolType = protocolType,
                             randomNumber = uploadRandomNumber,
-                            xfData = record.xfDataHex,
+                            xfData = uploadXfData,
                             signature = signature,
                         )
                     },
@@ -499,7 +501,7 @@ class BathRepository(
                         orderApi.offlineBluetoothUploadData(
                             protocolType = protocolType,
                             randomNumber = uploadRandomNumber,
-                            xfData = record.xfDataHex,
+                            xfData = uploadXfData,
                             signature = signature,
                         )
                     },

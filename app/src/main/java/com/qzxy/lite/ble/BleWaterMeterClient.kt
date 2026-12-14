@@ -294,10 +294,9 @@ class BleWaterMeterClient(
     }
 
     /** 下发费率开阀 (Cmd 0x21)。 */
-    suspend fun downRate(downDataHex: String, timeoutMs: Long = 5000L): Result<Unit> {
-        val payload = runCatching { BleFrameCodec.hexStringToByteArray(downDataHex) }
+    suspend fun downRate(downDataHex: String, timeoutMs: Long = 10000L): Result<Unit> {
+        val cmdBytes = runCatching { BleFrameCodec.hexStringToByteArray(downDataHex) }
             .getOrElse { return Result.failure(IllegalStateException("开阀指令格式无效: ${it.message}")) }
-        val cmdBytes = BleFrameCodec.encodeCommand(BleFrameCodec.CMD_DOWN_RATE, payload)
         val decoded = sendAndAwaitFrame(
             cmd = BleFrameCodec.CMD_DOWN_RATE,
             cmdBytes = cmdBytes,

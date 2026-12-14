@@ -32,7 +32,7 @@ object JniUtils {
     private const val TAG = "JniUtils"
 
     // 官方 SO 逆向提取的真实盐值与秘钥常量
-    private const val SIGN_SALT = "&key=sign-kailu-855c74a88b8b494187c99b08b8c9a744"
+    private const val SIGN_SALT = "&key=sign-quzhi-d773120e929945b0d1c111e2d6bcf4c3"
     private const val SK_CONST = "sign-kailu="
     private const val BK_CONST = "20181201klcx@001"
     private const val MK_CONST = "klcx002@20181224"
