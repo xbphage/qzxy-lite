@@ -49,6 +49,22 @@ data class ReadyUpdate(
     val installUri: Uri,
 )
 
+data class RemoteNotice(
+    val id: String,
+    val title: String,
+    val content: String,
+    val confirmOnce: Boolean = true,
+)
+
+data class RemoteUpdateManifest(
+    val minVersionCode: Int,
+    val latestVersionCode: Int,
+    val latestVersionName: String,
+    val downloadUrl: String,
+    val changelog: String,
+    val notice: RemoteNotice?,
+)
+
 /**
  * 基于 GitHub Release 的应用内静默更新：
  * 1. 国内网络优先尝试 `https://gh-proxy.com/`（失败自动回退备用镜像与 GitHub 直连）；
@@ -73,6 +89,65 @@ object UpdateManager {
     private const val KEY_READY_FILE = "readyFile"
     private const val KEY_READY_SHA256 = "readySha256"
     private const val KEY_PENDING_FILE = "pendingFile"
+    private const val KEY_DISMISSED_NOTICE_IDS = "dismissed_notice_ids"
+
+    fun isNoticeDismissed(context: Context, noticeId: String): Boolean {
+        if (noticeId.isBlank()) return true
+        val prefs = context.getSharedPreferences(SETTINGS_PREFS, Context.MODE_PRIVATE)
+        val set = prefs.getStringSet(KEY_DISMISSED_NOTICE_IDS, emptySet()) ?: emptySet()
+        return noticeId in set
+    }
+
+    fun dismissNotice(context: Context, noticeId: String) {
+        if (noticeId.isBlank()) return
+        val prefs = context.getSharedPreferences(SETTINGS_PREFS, Context.MODE_PRIVATE)
+        val next = (prefs.getStringSet(KEY_DISMISSED_NOTICE_IDS, emptySet()) ?: emptySet()).toMutableSet()
+        next.add(noticeId)
+        prefs.edit().putStringSet(KEY_DISMISSED_NOTICE_IDS, next).apply()
+    }
+
+    suspend fun fetchUpdateManifest(): RemoteUpdateManifest? = withContext(Dispatchers.IO) {
+        val rawUrl = "https://raw.githubusercontent.com/$githubOwner/$githubRepo/master/update.json"
+        val candidates = listOf(
+            "$PRIMARY_GH_PROXY$rawUrl",
+            "$FALLBACK_GH_PROXY$rawUrl",
+            rawUrl,
+        )
+        val client = OkHttpClient.Builder()
+            .connectTimeout(8, TimeUnit.SECONDS)
+            .readTimeout(8, TimeUnit.SECONDS)
+            .build()
+        for (url in candidates) {
+            val body = runCatching {
+                client.newCall(Request.Builder().url(url).build()).execute().use { resp ->
+                    if (resp.isSuccessful) resp.body?.string() else null
+                }
+            }.getOrNull() ?: continue
+            val parsed = runCatching {
+                val obj = Json.parseToJsonElement(body).jsonObject
+                val noticeObj = obj["notice"]?.jsonObject
+                val notice = noticeObj?.let { n ->
+                    val content = n["content"]?.jsonPrimitive?.content.orEmpty()
+                    if (content.isBlank()) null else RemoteNotice(
+                        id = n["id"]?.jsonPrimitive?.content.orEmpty(),
+                        title = n["title"]?.jsonPrimitive?.content ?: "公告",
+                        content = content,
+                        confirmOnce = n["confirmOnce"]?.jsonPrimitive?.content?.toBooleanStrictOrNull() ?: true,
+                    )
+                }
+                RemoteUpdateManifest(
+                    minVersionCode = obj["minVersionCode"]?.jsonPrimitive?.content?.toIntOrNull() ?: 0,
+                    latestVersionCode = obj["latestVersionCode"]?.jsonPrimitive?.content?.toIntOrNull() ?: 0,
+                    latestVersionName = obj["latestVersionName"]?.jsonPrimitive?.content.orEmpty(),
+                    downloadUrl = obj["downloadUrl"]?.jsonPrimitive?.content.orEmpty(),
+                    changelog = obj["changelog"]?.jsonPrimitive?.content.orEmpty(),
+                    notice = notice,
+                )
+            }.getOrNull()
+            if (parsed != null) return@withContext parsed
+        }
+        null
+    }
 
     private val autoUpdateState = MutableStateFlow(true)
     @Volatile private var autoUpdateLoaded = false
