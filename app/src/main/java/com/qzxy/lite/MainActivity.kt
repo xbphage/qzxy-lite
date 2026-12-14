@@ -414,6 +414,57 @@ private fun QzxyNavHost() {
         )
     }
 
+    var remoteManifest by remember { mutableStateOf<com.qzxy.lite.update.RemoteUpdateManifest?>(null) }
+    var activeNotice by remember { mutableStateOf<com.qzxy.lite.update.RemoteNotice?>(null) }
+    LaunchedEffect(disclaimerAccepted) {
+        if (disclaimerAccepted) {
+            val m = UpdateManager.fetchUpdateManifest()
+            remoteManifest = m
+            val n = m?.notice
+            if (n != null && (!n.confirmOnce || !UpdateManager.isNoticeDismissed(appContext, n.id))) {
+                activeNotice = n
+            }
+        }
+    }
+    if (disclaimerAccepted) {
+        val m = remoteManifest
+        if (m != null && m.minVersionCode > 0 && BuildConfig.VERSION_CODE < m.minVersionCode && m.downloadUrl.isNotBlank()) {
+            AlertDialog(
+                onDismissRequest = {},
+                properties = DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false),
+                title = { Text("需要更新（${m.latestVersionName}）") },
+                text = { Text(m.changelog.ifBlank { "当前版本过低，请更新到最新版本后继续使用。" }) },
+                confirmButton = {
+                    Button(onClick = {
+                        appContext.startActivity(
+                            android.content.Intent(
+                                android.content.Intent.ACTION_VIEW,
+                                android.net.Uri.parse(m.downloadUrl),
+                            ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
+                        )
+                    }) { Text("立即下载") }
+                },
+            )
+        } else {
+            activeNotice?.let { n ->
+                AlertDialog(
+                    onDismissRequest = {
+                        if (n.confirmOnce) UpdateManager.dismissNotice(appContext, n.id)
+                        activeNotice = null
+                    },
+                    title = { Text(n.title) },
+                    text = { Text(n.content) },
+                    confirmButton = {
+                        Button(onClick = {
+                            if (n.confirmOnce) UpdateManager.dismissNotice(appContext, n.id)
+                            activeNotice = null
+                        }) { Text("我已知晓") }
+                    },
+                )
+            }
+        }
+    }
+
     // —— 更新就绪弹窗：安装包已提前静默下载并通过签名校验，点击直接安装；第二/第一版本号升级时不可取消。 ——
     if (disclaimerAccepted) {
         readyUpdate?.let { ready ->
