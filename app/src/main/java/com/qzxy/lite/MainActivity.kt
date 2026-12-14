@@ -435,7 +435,7 @@ private fun QzxyNavHost() {
                 title = { Text("需要更新（${m.latestVersionName}）") },
                 text = { Text(m.changelog.ifBlank { "当前版本过低，请更新到最新版本后继续使用。" }) },
                 confirmButton = {
-                    Button(onClick = {
+                    TextButton(onClick = {
                         appContext.startActivity(
                             android.content.Intent(
                                 android.content.Intent.ACTION_VIEW,
@@ -455,7 +455,7 @@ private fun QzxyNavHost() {
                     title = { Text(n.title) },
                     text = { Text(n.content) },
                     confirmButton = {
-                        Button(onClick = {
+                        TextButton(onClick = {
                             if (n.confirmOnce) UpdateManager.dismissNotice(appContext, n.id)
                             activeNotice = null
                         }) { Text("我已知晓") }
