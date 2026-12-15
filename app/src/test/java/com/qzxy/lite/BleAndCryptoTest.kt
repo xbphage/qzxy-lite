@@ -90,7 +90,7 @@ class BleAndCryptoTest {
             "randomNumber" to "e1000000",
         )
         val expectedRaw = "deviceId1941randomNumbere1000000telephone13800000000xfModel0&key=$loginCode"
-        val expected = md5Hex("${md5Hex(expectedRaw)}&key=sign-kailu-855c74a88b8b494187c99b08b8c9a744")
+        val expected = md5Hex("${md5Hex(expectedRaw)}&key=sign-quzhi-d773120e929945b0d1c111e2d6bcf4c3")
         assertEquals(expected, JniUtils.sign(loginCode, params))
         assertEquals("sign-kailu=", JniUtils.getSk())
     }
