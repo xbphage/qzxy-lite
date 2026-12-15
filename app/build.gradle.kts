@@ -14,8 +14,8 @@ android {
         applicationId = "com.qzxy.lite"
         minSdk = 26
         targetSdk = 34
-        versionCode = 1210
-        versionName = "1.2.10"
+        versionCode = 2110
+        versionName = "2.1.10"
     }
 
     //signingConfigs {
