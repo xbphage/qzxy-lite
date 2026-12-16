@@ -2,7 +2,7 @@
   "minVersionCode": 2210,
   "latestVersionCode": 2210,
   "latestVersionName": "2.2.10",
-  "downloadUrl": "https://github.com/xbphage/qzxy-lite/releases/latest/download/qzxy-lite-latest.apk",
+  "downloadUrl": "https://gh-proxy.com/https://github.com/xbphage/qzxy-lite/releases/latest/download/qzxy-lite-latest.apk",
   "changelog": "强制更新:修复了订单状态丢失后错误清除数据导致的无限用水bug,不建议利用bug,这会出现未定义的未知情况,比如晚上一直在响什么的",
   "notice": {
     "id": "notice-2026-12-16",
