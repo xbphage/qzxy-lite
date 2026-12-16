@@ -278,6 +278,16 @@ class BathViewModel(
                     error = null,
                 )
             }
+        } catch (_: com.qzxy.lite.data.repository.BleValveAlreadyOpenException) {
+            setState {
+                it.copy(
+                    busy = false,
+                    phase = BathPhase.SHOWERING,
+                    isBleMode = true,
+                    message = "检测到水表正在供水中，已恢复关阀状态，请点击结束用水",
+                    error = null,
+                )
+            }
         } catch (bleErr: Throwable) {
             DiagLog.d("bath", "BLE open failed: ${bleErr.message}")
             val bleTip = if (bleErr is ApiException) "" else "。请确保已开启手机蓝牙并贴近水表"
@@ -374,6 +384,16 @@ class BathViewModel(
                 )
             }
             scheduleClosedReset()
+        } catch (_: com.qzxy.lite.data.repository.BleValveAlreadyOpenException) {
+            setState {
+                it.copy(
+                    busy = false,
+                    phase = BathPhase.SHOWERING,
+                    isBleMode = true,
+                    message = "检测到水表正在供水中，已恢复关阀状态，请点击结束用水",
+                    error = null,
+                )
+            }
         } catch (bleErr: Throwable) {
             DiagLog.d("bath", "BLE close failed: ${bleErr.message}")
             setState {

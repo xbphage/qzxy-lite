@@ -28,6 +28,8 @@ import kotlinx.serialization.json.JsonObject
  * 2. 蓝牙脱机水表（高校无网水表）：手机作为蓝牙网关，先调云端 downRate/bluetooth/rateOrder 签发开阀指令，
  *    再通过手机 BLE 将指令写入水表开阀；洗浴结束后 BLE 关阀、采集水表消费记录并回传给云端结算扣费。
  */
+class BleValveAlreadyOpenException : IllegalStateException("水表当前处于开阀出水中，请直接关闸结算")
+
 class BathRepository(
     private val orderApi: OrderApi,
     private val bleClient: BleWaterMeterClient? = null,
@@ -115,7 +117,11 @@ class BathRepository(
             onBleStatus("正在读取水表状态与认证参数...")
             val queryResult = client.queryDevice().getOrThrow()
             if (BuildConfig.DEBUG) Log.d(TAG, "BLE Query success: ${queryResult.deviceMac}")
-            DiagLog.d("bath", "BLE Query ok mac=${queryResult.deviceMac} proto=${queryResult.protocolType}")
+            DiagLog.d("bath", "BLE Query ok mac=${queryResult.deviceMac} proto=${queryResult.protocolType} open=${queryResult.isValveOpen}")
+
+            if (queryResult.isValveOpen) {
+                throw BleValveAlreadyOpenException()
+            }
 
             onBleStatus("正在检查水表是否有未传账单...")
             val macKey = formatColonMac(queryResult.deviceMac)
