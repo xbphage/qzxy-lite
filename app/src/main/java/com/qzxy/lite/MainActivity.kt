@@ -429,12 +429,32 @@ private fun QzxyNavHost() {
     if (disclaimerAccepted) {
         val m = remoteManifest
         if (m != null && m.minVersionCode > 0 && BuildConfig.VERSION_CODE < m.minVersionCode && m.downloadUrl.isNotBlank()) {
+            var forceDownloadPct by remember(m.latestVersionName) { mutableStateOf(0) }
+            var forceDownloading by remember(m.latestVersionName) { mutableStateOf(true) }
+            var forceInstallUri by remember(m.latestVersionName) { mutableStateOf<android.net.Uri?>(null) }
+            LaunchedEffect(m.latestVersionName, m.downloadUrl) {
+                forceDownloading = true
+                forceInstallUri = UpdateManager.downloadForceUpdateApk(
+                    context = appContext,
+                    apkUrl = m.downloadUrl,
+                    versionName = m.latestVersionName.ifBlank { m.latestVersionCode.toString() },
+                    onProgress = { pct -> forceDownloadPct = pct },
+                )
+                forceDownloading = false
+            }
             AlertDialog(
                 onDismissRequest = {},
                 properties = DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false),
-                title = { Text("需要更新（${m.latestVersionName}）") },
-                text = { Text(m.changelog.ifBlank { "当前版本过低，请更新到最新版本后继续使用。" }) },
-                confirmButton = {
+                title = { Text("需要强制更新（${m.latestVersionName}）") },
+                text = {
+                    val status = when {
+                        forceInstallUri != null -> "\n\n安装包已就绪，请点击「立即安装」。"
+                        forceDownloading -> "\n\n正在自动下载安装包（${forceDownloadPct}%）..."
+                        else -> "\n\n自动下载失败，请点击「浏览器下载」。"
+                    }
+                    Text(m.changelog.ifBlank { "当前版本过低，请更新到最新版本后继续使用。" } + status)
+                },
+                dismissButton = {
                     TextButton(onClick = {
                         appContext.startActivity(
                             android.content.Intent(
@@ -442,7 +462,24 @@ private fun QzxyNavHost() {
                                 android.net.Uri.parse(m.downloadUrl),
                             ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
                         )
-                    }) { Text("立即下载") }
+                    }) { Text("浏览器下载") }
+                },
+                confirmButton = {
+                    val uri = forceInstallUri
+                    TextButton(
+                        enabled = uri != null,
+                        onClick = {
+                            if (uri != null) {
+                                appContext.startActivity(
+                                    android.content.Intent(android.content.Intent.ACTION_VIEW).apply {
+                                        setDataAndType(uri, "application/vnd.android.package-archive")
+                                        addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                                        addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                    },
+                                )
+                            }
+                        },
+                    ) { Text(if (uri != null) "立即安装" else "下载中 ${forceDownloadPct}%") }
                 },
             )
         } else {

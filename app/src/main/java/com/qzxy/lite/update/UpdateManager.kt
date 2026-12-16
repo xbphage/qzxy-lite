@@ -106,6 +106,63 @@ object UpdateManager {
         prefs.edit().putStringSet(KEY_DISMISSED_NOTICE_IDS, next).apply()
     }
 
+    suspend fun downloadForceUpdateApk(
+        context: Context,
+        apkUrl: String,
+        versionName: String,
+        onProgress: (Int) -> Unit,
+    ): Uri? = withContext(Dispatchers.IO) {
+        val candidates = if (apkUrl.startsWith("https://github.com/")) {
+            listOf("$PRIMARY_GH_PROXY$apkUrl", "$FALLBACK_GH_PROXY$apkUrl", apkUrl)
+        } else {
+            listOf(apkUrl)
+        }
+        val dir = File(context.cacheDir, "force_updates").apply { mkdirs() }
+        val outFile = File(dir, "qzxy-lite-$versionName.apk")
+        val client = OkHttpClient.Builder()
+            .connectTimeout(15, TimeUnit.SECONDS)
+            .readTimeout(30, TimeUnit.SECONDS)
+            .build()
+        for (url in candidates) {
+            val ok = runCatching {
+                client.newCall(Request.Builder().url(url).build()).execute().use { resp ->
+                    if (!resp.isSuccessful) return@use false
+                    val body = resp.body ?: return@use false
+                    val total = body.contentLength()
+                    var downloaded = 0L
+                    var lastPct = -1
+                    body.byteStream().use { input ->
+                        outFile.outputStream().use { output ->
+                            val buf = ByteArray(8192)
+                            while (true) {
+                                val n = input.read(buf)
+                                if (n <= 0) break
+                                output.write(buf, 0, n)
+                                downloaded += n
+                                if (total > 0) {
+                                    val pct = ((downloaded * 100) / total).toInt().coerceIn(0, 100)
+                                    if (pct != lastPct) {
+                                        lastPct = pct
+                                        onProgress(pct)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    outFile.length() > 100_000L
+                }
+            }.getOrDefault(false)
+            if (ok) {
+                return@withContext FileProvider.getUriForFile(
+                    context,
+                    "${context.packageName}.fileprovider",
+                    outFile,
+                )
+            }
+        }
+        null
+    }
+
     suspend fun fetchUpdateManifest(): RemoteUpdateManifest? = withContext(Dispatchers.IO) {
         val rawUrl = "https://raw.githubusercontent.com/$githubOwner/$githubRepo/master/update.json"
         val candidates = listOf(

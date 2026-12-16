@@ -1,13 +1,13 @@
 {
-  "minVersionCode": 2110,
-  "latestVersionCode": 2110,
-  "latestVersionName": "2.1.10",
+  "minVersionCode": 2210,
+  "latestVersionCode": 2210,
+  "latestVersionName": "2.2.10",
   "downloadUrl": "https://github.com/xbphage/qzxy-lite/releases/latest/download/qzxy-lite-latest.apk",
-  "changelog": "本次为强制更新（兼容旧版公告）。\n\n【修复内容】\n1. 适配官方 6.5.31：更新签名盐值与版本号\n2. 修复蓝牙开闸超时与关闸结算 226 加密校验失败\n3. 账单页支持 50 脉冲对齐的自定义扣费结算\n\n趣去校园 撒逼了,修改了接口,加密了软件,更改了加密值,我脱壳都脱壳不了,搞了好3个小时,十点开始弄到1点,终于他妈能用了,我要修神经衰弱了",
+  "changelog": "强制更新:修复了订单状态丢失后错误清除数据导致的无限用水bug,不建议利用bug,这会出现未定义的未知情况,比如晚上一直在响什么的",
   "notice": {
-    "id": "notice-2026-12-15",
-    "title": "版本更新与接口变更说明",
-    "content": "由于趣智校园官方 6.5.31 强行修改了蓝牙接口路径、签名盐值和帧格式，旧版本已无法正常开闸和结算，请务必更新至最新版。",
+    "id": "notice-2026-12-16",
+    "title": "严重bug修复",
+    "content": "请更新最新版本(如已更新请忽略):修复了订单状态丢失后错误清除数据导致的无限用水bug,这会出现未定义的未知情况,比如晚上一直在响什么的",
     "confirmOnce": true
   }
 }
